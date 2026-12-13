@@ -14,6 +14,11 @@ extends Node
 ##        「全部 AI」页是共享清单，对所有 AI 生效，队伍页是叠加的单队清单。
 ##        载具编制表 Faction.ROSTER 是阵营级：同阵营的两支 AI 队只能共用同一份载具禁表，
 ##        队列拦截与开局清理仍按队伍分开。
+## 1.3.0：加可移植 Host 适配层（换加载器 / 第三方加载器 / 直接跑 main.gd 都能挂）；
+##        载具和兵种不再写死：直接从 Vehicle.Kind / SoldierClass.Kind 枚举，
+##        其他模组换皮或新增的单位会自动出现在菜单里；
+##        名字优先取「替换/新增单位名」（翻译或名字文件），其次内置名；
+##        名字文件 user://ai_units_names.json，支持 by_faction 按阵营覆盖。
 
 const CFG_PATH := "user://ai_limits_all.cfg"
 const HOTKEY := KEY_F4
@@ -91,6 +96,368 @@ const DEFAULT_KEYS := [
 	"veh:21", "veh:6", "veh:3", "veh:5", "veh:13",
 ]
 
+const NAMES_FILE := "user://ai_units_names.json"
+
+
+# ---------------- 可移植适配层 ----------------
+# 1.3.0：不再硬绑 FORSAKEN/DefiladeSE。外层 API 有哪个方法就转发哪个，
+# 没有的走本地实现（轮询对局、遍历场景找节点、自建 CanvasLayer 放菜单）。
+# 换加载器、直接跑 main.gd、第三方加载器都能挂上。
+class Host extends RefCounted:
+	var inner = null
+	var _nodes_cache: Dictionary = {}
+	var _nodes_t: Dictionary = {}
+	var _fallback_in_match := false
+	var _subs: Dictionary = {}
+	var _settings: Dictionary = {}
+	var _specs: Dictionary = {}
+
+	func attach(p_inner) -> void:
+		inner = p_inner
+		if inner != null and inner.has_method("get_setting"):
+			_settings["enabled"] = inner.get_setting("enabled", _settings.get("enabled", true))
+
+	func _has(m: String) -> bool:
+		return inner != null and inner.has_method(m)
+
+	func log_info(msg: String) -> void:
+		if _has("log_info"):
+			inner.log_info(msg)
+		else:
+			print("[AI限制] ", msg)
+
+	func get_setting(key: String, def_value):
+		if _has("get_setting"):
+			return inner.get_setting(key, def_value)
+		return _settings.get(key, def_value)
+
+	func set_setting(key: String, value) -> void:
+		_settings[key] = value
+		if _has("set_setting"):
+			inner.set_setting(key, value)
+		_emit("setting_changed", {"key": key, "value": value})
+
+	func register_setting(key: String, spec: Dictionary) -> void:
+		_specs[key] = spec
+		if _has("register_setting"):
+			inner.register_setting(key, spec)
+
+	func on(event: String, cb: Callable) -> void:
+		if _has("on"):
+			inner.on(event, cb)
+			return
+		if not _subs.has(event):
+			_subs[event] = []
+		(_subs[event] as Array).append(cb)
+
+	func _emit(event: String, arg) -> void:
+		for cb in (_subs.get(event, []) as Array):
+			if cb is Callable and cb.is_valid():
+				cb.call(arg)
+
+	func fallback_tick(dt: float) -> void:
+		if _has("on"):
+			return
+		var g = get_game()
+		var in_match: bool = g != null
+		if in_match and g.has_method("is_in_match"):
+			in_match = bool(g.is_in_match())
+		if not _fallback_in_match and in_match:
+			_fallback_in_match = true
+			_emit("match_started", g)
+		elif _fallback_in_match and not in_match:
+			_fallback_in_match = false
+			_emit("match_ended", g)
+		_emit("tick", dt)
+
+	func get_tree():
+		if _has("get_tree"):
+			return inner.get_tree()
+		return Engine.get_main_loop() as SceneTree
+
+	func get_game():
+		if _has("get_game"):
+			var g = inner.get_game()
+			if g != null and is_instance_valid(g):
+				return g
+		for n in find_nodes_by_script("game.gd"):
+			if n != null and is_instance_valid(n):
+				return n
+		return null
+
+	func find_nodes_by_script(script_name: String) -> Array:
+		if _has("find_nodes_by_script"):
+			var r = inner.find_nodes_by_script(script_name)
+			if r is Array:
+				return r
+		var now := float(Time.get_ticks_msec()) / 1000.0
+		var t := float(_nodes_t.get(script_name, -1e9))
+		if now - t < 0.25:
+			return (_nodes_cache.get(script_name, []) as Array).duplicate()
+		var out: Array = []
+		var tree = get_tree()
+		if tree != null and tree.root != null:
+			_walk(tree.root, script_name, out)
+		_nodes_cache[script_name] = out
+		_nodes_t[script_name] = now
+		return out.duplicate()
+
+	func _walk(n, script_name: String, out: Array) -> void:
+		var sc = n.get_script()
+		if sc != null and _stem(String(sc.resource_path)) == _stem(script_name):
+			out.append(n)
+		for c in n.get_children():
+			_walk(c, script_name, out)
+
+	func _stem(p: String) -> String:
+		var b := p.get_file()
+		for ext in [".gdc", ".gd", ".remap"]:
+			if b.ends_with(ext):
+				return b.substr(0, b.length() - ext.length())
+		return b
+
+	func get_vehicles() -> Array:
+		if _has("get_vehicles"):
+			return inner.get_vehicles()
+		return find_nodes_by_script("vehicle.gd")
+
+	func get_soldiers() -> Array:
+		if _has("get_soldiers"):
+			return inner.get_soldiers()
+		return find_nodes_by_script("soldier.gd")
+
+	func add_overlay(c: Control) -> void:
+		if _has("add_overlay"):
+			inner.add_overlay(c)
+			return
+		var tree = get_tree()
+		if tree == null:
+			return
+		var cl := CanvasLayer.new()
+		cl.layer = 200
+		tree.root.add_child(cl)
+		cl.add_child(c)
+
+	func load_json(path: String, def_value):
+		if _has("load_json"):
+			return inner.load_json(path, def_value)
+		if not FileAccess.file_exists(path):
+			return def_value
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path))
+		return d if d != null else def_value
+
+	func save_json(path: String, data) -> void:
+		if _has("save_json"):
+			inner.save_json(path, data)
+			return
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return
+		f.store_string(JSON.stringify(data, "\t"))
+		f.close()
+
+
+# ---------------- 动态单位表（换皮 / 新增单位自动识别） ----------------
+
+func _dyn_veh_kinds() -> Array:
+	var out: Array = []
+	var src = Vehicle.Kind
+	if src is Dictionary:
+		for nm in src.keys():
+			out.append(int(src[nm]))
+	else:
+		for e in VEHICLES:
+			out.append(int(e["kind"]))
+	out.sort()
+	return out
+
+
+func _dyn_inf_kinds() -> Array:
+	var out: Array = []
+	var src = SoldierClass.Kind
+	if src is Dictionary:
+		for nm in src.keys():
+			out.append(int(src[nm]))
+	else:
+		for e in INFANTRY:
+			out.append(int(e["kind"]))
+	out.sort()
+	return out
+
+
+func _veh_name(k: int) -> String:
+	# 优先级：名字文件（按阵营）> 名字文件（通用）> 游戏种类名（含其他模组替换后的翻译）> 内置名 > 编号
+	for f in _enemy_factions_for_scope():
+		var mk := "f%d" % int(f)
+		var fac: Dictionary = _names_fac.get(mk, {})
+		if fac.has(k):
+			return String(fac[k])
+	if _names.has(k):
+		return String(_names[k])
+	var live := _live_veh_name(k)
+	if live != "":
+		return live
+	var tl := _meta_tool_name(_tool_for_veh_kind(k))
+	if tl != "":
+		return tl
+	var raw := ""
+	var base = Vehicle.KIND_NAME
+	if base is Array and k >= 0 and k < base.size():
+		raw = String(base[k])
+	if raw != "":
+		var t := tr(raw)
+		if t != "" and t != raw:
+			return t
+		return raw
+	for e in VEHICLES:
+		if int(e["kind"]) == k:
+			return String(e["name"])
+	return "载具 %d" % k
+
+
+func _inf_name(k: int) -> String:
+	for f in _enemy_factions_for_scope():
+		var mk := "f%d" % int(f)
+		var fac: Dictionary = _names_inf.get(mk, {})
+		if fac.has(k):
+			return String(fac[k])
+	if _names_inf_any.has(k):
+		return String(_names_inf_any[k])
+	var tl := _meta_tool_name(_tool_for_inf_kind(k))
+	if tl != "":
+		return tl
+	var raw := ""
+	var base = SoldierClass.NAME
+	if base is Array and k >= 0 and k < base.size():
+		raw = String(base[k])
+	if raw != "":
+		var t := tr(raw)
+		if t != "" and t != raw:
+			return t
+		return raw
+	for e in INFANTRY:
+		if int(e["kind"]) == k:
+			return String(e["name"])
+	return "兵种 %d" % k
+
+
+func _card_name(tool: int, fallback: String) -> String:
+	if _names_card.has(tool):
+		return String(_names_card[tool])
+	var tl := _meta_tool_name(tool)
+	if tl != "":
+		return tl
+	return fallback
+
+
+func _meta_tool_name(tool: int) -> String:
+	## 社区整合包会把自己的单位名写进 Engine meta（如 community_china_labels: {tool: 名字}）。
+	## 有的话优先显示替换/新增单位名。
+	if tool < 0:
+		return ""
+	for key in ["community_china_labels", "community_labels", "unit_labels"]:
+		if Engine.has_meta(key):
+			var d = Engine.get_meta(key)
+			if d is Dictionary and (d as Dictionary).has(tool):
+				var s := String((d as Dictionary)[tool])
+				if s != "":
+					return s
+	return ""
+
+
+func _live_veh_name(k: int) -> String:
+	## 场上已有该型号时，直接读它当前的显示名（换皮模组会在 label() 里返回新名字）。
+	var arr: Array = []
+	if _game != null and is_instance_valid(_game):
+		var vs = _game.get("vehicles")
+		if vs is Array:
+			arr = vs
+	if arr.is_empty():
+		arr = _h.get_vehicles() if _h != null else []
+	for v in arr:
+		if v == null or not is_instance_valid(v):
+			continue
+		if int(v.get("kind")) != k:
+			continue
+		var s := ""
+		if v.has_method("label"):
+			s = String(v.call("label"))
+		elif v.has_method("display_name"):
+			s = String(v.call("display_name"))
+		if s != "":
+			return s
+	return ""
+
+
+func _veh_list() -> Array:
+	var out: Array = []
+	for k in _dyn_veh_kinds():
+		out.append({"kind": k, "tool": _tool_for_veh_kind(k), "name": _veh_name(k)})
+	return out
+
+
+func _inf_list() -> Array:
+	var out: Array = []
+	for k in _dyn_inf_kinds():
+		out.append({"kind": k, "tool": _tool_for_inf_kind(k), "name": _inf_name(k)})
+	return out
+
+
+func _card_list() -> Array:
+	var out: Array = []
+	for e in CARDS:
+		out.append({"kind": int(e["kind"]), "tool": int(e["tool"]),
+			"name": _card_name(int(e["tool"]), String(e["name"]))})
+	return out
+
+
+func _tool_for_veh_kind(k: int) -> int:
+	for e in VEHICLES:
+		if int(e["kind"]) == k:
+			return int(e["tool"])
+	return -1
+
+
+func _tool_for_inf_kind(k: int) -> int:
+	for e in INFANTRY:
+		if int(e["kind"]) == k:
+			return int(e["tool"])
+	return -1
+
+
+func _load_names() -> void:
+	_names.clear()
+	_names_fac.clear()
+	_names_inf_any.clear()
+	_names_inf.clear()
+	_names_card.clear()
+	var data = _h.load_json(NAMES_FILE, {})
+	if not (data is Dictionary):
+		return
+	var d: Dictionary = data
+	var vd: Dictionary = d.get("vehicles", {})
+	for k in vd.keys():
+		_names[int(str(k))] = str(vd[k])
+	var id: Dictionary = d.get("infantry", {})
+	for k in id.keys():
+		_names_inf_any[int(str(k))] = str(id[k])
+	var cd: Dictionary = d.get("cards", {})
+	for k in cd.keys():
+		_names_card[int(str(k))] = str(cd[k])
+	var fd: Dictionary = d.get("by_faction", {})
+	for f in fd.keys():
+		var inner: Dictionary = fd[f]
+		var t: Dictionary = {}
+		var vv: Dictionary = inner.get("vehicles", {})
+		for k in vv.keys():
+			t[int(str(k))] = str(vv[k])
+		_names_fac["f%d" % int(str(f).trim_prefix("f"))] = t
+		var ti: Dictionary = {}
+		var ii: Dictionary = inner.get("infantry", {})
+		for k in ii.keys():
+			ti[int(str(k))] = str(ii[k])
+		_names_inf["f%d" % int(str(f).trim_prefix("f"))] = ti
+
 # ---------------- 状态 ----------------
 var _enabled := true
 var _banned: Dictionary = {}
@@ -118,28 +485,48 @@ var _team_banned: Dictionary = {}
 var _tab_row: HBoxContainer = null
 var _tab_buttons: Dictionary = {}
 var _hint_label: Label = null
+var _h: Host = null
+var _names: Dictionary = {}
+var _names_fac: Dictionary = {}
+var _names_inf_any: Dictionary = {}
+var _names_inf: Dictionary = {}
+var _names_card: Dictionary = {}
+var _booted := false
 
 func _mod_init(api) -> void:
 	_api = api
+	_h = Host.new()
+	_h.attach(api)
 	name = "AIProductionLimits"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_boot()
 
 func _ready() -> void:
+	_ready_guard()
+	_boot()
+
+func _ready_guard() -> void:
+	if _h == null:
+		_h = Host.new()
+		_h.attach(_api)
 	for other in get_tree().root.get_children():
 		if other != self and String(other.name) == "AIProductionLimits":
 			queue_free()
 			return
-	_boot()
 
 func _boot() -> void:
+	if _booted:
+		return
+	_booted = true
 	_debug = OS.get_cmdline_user_args().has("--ailimits-debug")
+	_load_names()
 	_capture_roster()
 	if not _load_cfg():
 		for k in DEFAULT_KEYS:
 			_banned[k] = true
 		_save_cfg()
 	print("[AI限制] 已加载：共享 %d 项、单队 %d 队，F4 打开菜单" % [_banned.size(), _team_banned.size()])
+	print("[AI限制] 动态单位：载具 %d、班组卡 %d、兵种 %d" % [_veh_list().size(), _card_list().size(), _inf_list().size()])
 	_log("已加载：共享 %d 项、单队 %d 队，F4 打开菜单" % [_banned.size(), _team_banned.size()])
 
 func _capture_roster() -> void:
@@ -152,12 +539,16 @@ func _capture_roster() -> void:
 			_roster_base[f] = (line as Array).duplicate()
 
 func _log(text: String) -> void:
-	if _api != null and _api.has_method("log_info"):
+	if _h != null:
+		_h.log_info(text)
+	elif _api != null and _api.has_method("log_info"):
 		_api.log_info(text)
 
 # ---------------- 主循环 ----------------
 
 func _process(delta: float) -> void:
+	if _h != null:
+		_h.fallback_tick(delta)
 	_find_t += delta
 	if _net == null or not is_instance_valid(_net):
 		if _find_t < 0.5:
@@ -434,15 +825,15 @@ func _cancel_shed(shed: Node, i: int, unit: int) -> void:
 		print("[AI限制] direct cancel unit=%d team=%d refund=%s" % [unit, team, str(back)])
 
 func _tool_for_unit(unit: int) -> int:
-	for e in VEHICLES:
-		if int(e["kind"]) == unit:
-			return int(e["tool"])
+	var tv := _tool_for_veh_kind(unit)
+	if tv >= 0:
+		return tv
 	for e in CARDS:
 		if int(e["kind"]) == unit:
 			return int(e["tool"])
-	for e in INFANTRY:
-		if int(e["kind"]) == unit:
-			return int(e["tool"])
+	var ti := _tool_for_inf_kind(unit)
+	if ti >= 0:
+		return ti
 	return -1
 
 func _price_of(team: int, unit: int) -> float:
@@ -761,9 +1152,9 @@ func _rebuild_sections() -> void:
 	var enemies := _enemy_factions_for_scope()
 	_last_enemy_sig = _enemy_sig()
 	_refresh_tabs()
-	_add_section(_list_box, "载具", VEHICLES, "veh", enemies)
-	_add_section(_list_box, "步兵队伍（班组卡）", CARDS, "card", enemies)
-	_add_section(_list_box, "单兵兵种", INFANTRY, "inf", enemies)
+	_add_section(_list_box, "载具", _veh_list(), "veh", enemies)
+	_add_section(_list_box, "步兵队伍（班组卡）", _card_list(), "card", enemies)
+	_add_section(_list_box, "单兵兵种", _inf_list(), "inf", enemies)
 	_sync_ui()
 
 func _refresh_enemy_label() -> void:
@@ -811,11 +1202,11 @@ func _set_all_kind(value: bool) -> void:
 	var set := _editing_set()
 	set.clear()
 	if value:
-		for e in VEHICLES:
+		for e in _veh_list():
 			set["veh:%d" % int(e["kind"])] = true
-		for e in INFANTRY:
+		for e in _inf_list():
 			set["inf:%d" % int(e["kind"])] = true
-		for e in CARDS:
+		for e in _card_list():
 			set["card:%d" % int(e["kind"])] = true
 	_save_cfg()
 	_apply_now()
@@ -904,6 +1295,13 @@ func _save_cfg() -> void:
 func _find_net() -> Node:
 	if not is_inside_tree():
 		return null
+	if _h != null:
+		var found: Array = _h.find_nodes_by_script("supply_net.gdc")
+		if found.is_empty():
+			found = _h.find_nodes_by_script("supply_net.gd")
+		for n in found:
+			if n != null and is_instance_valid(n):
+				return n
 	var stack: Array = [get_tree().root]
 	while not stack.is_empty():
 		var n: Variant = stack.pop_back()
