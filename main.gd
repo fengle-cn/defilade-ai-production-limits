@@ -19,76 +19,106 @@ extends Node
 ##        其他模组换皮或新增的单位会自动出现在菜单里；
 ##        名字优先取「替换/新增单位名」（翻译或名字文件），其次内置名；
 ##        名字文件 user://ai_units_names.json，支持 by_faction 按阵营覆盖。
+## 1.5.0：适配正式版 v0.1.238：加入新载具 T-90M / M1A2 / KA-52（Kind 29/30/31），
+##        同步正式版改名（2A7V / M2A3 / M1130 / AH-64 / UH-60 / MRAP / 4X4）；
+##        单位/班组名称改为与正式版内置简体中文（Assets/lang/zh_CN.json）一致。
+## 1.5.1：修复菜单整行/勾选框点击与提示条拦截；总开关状态显示清楚；
+##        菜单层始终处理输入，游戏暂停时也能点击。
+## 1.6.0：正式版 v0.1.241 适配；对局中自动识别全部参战队伍（修复 cfg.teams 为
+##        整数导致只认 0/1 的问题），支持蓝方/红方/叛军及多阵营同时在场；
+##        菜单只显示各敌方阵营可生产的单位，多阵营时标注每项所属阵营并可逐队禁用。
+## 1.6.1：模组逻辑无变化；免工坊安装包修复 Steam 更新后 Defilade.pck 与
+##        Defilade.original.pck 并存导致前置不加载、启动仍是原版的问题。
+## 1.6.2：支援分区补齐官方 v0.1.241 的新支援：A-10 / SU-35 空袭、制导炸弹、
+##        空投布雷、凝固汽油弹、自杀式无人机。排队中的支援由队列看门狗取消退款；
+##        已出动的支援按机型/载荷识别后撤销并退回补给成本。
 
 const CFG_PATH := "user://ai_limits_all.cfg"
 const HOTKEY := KEY_F4
+const HOTKEY_ALT := false          # 组合键版本（统一整合包用 Alt+F5，避开断肢模组的 F4）
+const HOTKEY_LABEL := "F4"
 const TICK := 0.4
 const MENU_LAYER := 145
 
 # ---------------- 单位表 ----------------
 # 载具：{"kind": Vehicle.Kind, "tool": CommandLayer.Tool 或 -1, "name": 中文}
 const VEHICLES := [
-	{"kind": 12, "tool": 47, "name": "T-90 主战坦克"},
-	{"kind": 8, "tool": 35, "name": "BMP-3 步兵战车"},
-	{"kind": 20, "tool": 65, "name": "BTR-80 装甲运兵车"},
-	{"kind": 17, "tool": -1, "name": "MT-LB 装甲输送车"},
-	{"kind": 18, "tool": 61, "name": "TOS-1A 喷火坦克"},
-	{"kind": 21, "tool": 62, "name": "Kozak-5 装甲车"},
-	{"kind": 6, "tool": 23, "name": "米-24 雌鹿直升机"},
-	{"kind": 3, "tool": 16, "name": "冰雹火箭炮"},
-	{"kind": 5, "tool": 18, "name": "2S35 自行火炮"},
-	{"kind": 13, "tool": 48, "name": "自行防空车"},
-	{"kind": 27, "tool": 79, "name": "T-72 主战坦克"},
-	{"kind": 26, "tool": 81, "name": "SCUD 战术导弹车"},
-	{"kind": 28, "tool": 80, "name": "喀秋莎火箭炮"},
-	{"kind": 0, "tool": 15, "name": "主战坦克"},
-	{"kind": 7, "tool": 34, "name": "豹2 主战坦克"},
-	{"kind": 9, "tool": 36, "name": "布雷德利 步兵战车"},
-	{"kind": 19, "tool": 64, "name": "斯特赖克 装甲车"},
-	{"kind": 15, "tool": -1, "name": "阿帕奇 武装直升机"},
-	{"kind": 16, "tool": 52, "name": "黑鹰 直升机"},
-	{"kind": 2, "tool": 19, "name": "运输卡车"},
-	{"kind": 10, "tool": 30, "name": "弹药补给车"},
-	{"kind": 14, "tool": 51, "name": "架桥车"},
-	{"kind": 24, "tool": 75, "name": "工程挖掘机"},
-	{"kind": 25, "tool": 78, "name": "无人地面载具"},
+	{"kind": 12, "tool": 47, "name": "T-90"},
+	{"kind": 29, "tool": 89, "name": "T-90M"},
+	{"kind": 30, "tool": 90, "name": "M1A2"},
+	{"kind": 8, "tool": 35, "name": "BMP"},
+	{"kind": 20, "tool": 65, "name": "BTR-80"},
+	{"kind": 17, "tool": -1, "name": "多用途车"},
+	{"kind": 18, "tool": 61, "name": "TOS-1A"},
+	{"kind": 21, "tool": 62, "name": "MRAP"},
+	{"kind": 6, "tool": 23, "name": "雌鹿武装直升机"},
+	{"kind": 31, "tool": 93, "name": "KA-52"},
+	{"kind": 3, "tool": 16, "name": "冰雹"},
+	{"kind": 5, "tool": 18, "name": "M119 榴弹炮"},
+	{"kind": 13, "tool": 48, "name": "防空坦克"},
+	{"kind": 27, "tool": 79, "name": "T-72"},
+	{"kind": 26, "tool": 81, "name": "飞毛腿"},
+	{"kind": 28, "tool": 80, "name": "喀秋莎"},
+	{"kind": 0, "tool": 15, "name": "坦克"},
+	{"kind": 7, "tool": 34, "name": "2A7V"},
+	{"kind": 9, "tool": 36, "name": "M2A3"},
+	{"kind": 19, "tool": 64, "name": "M1130"},
+	{"kind": 15, "tool": -1, "name": "AH-64"},
+	{"kind": 16, "tool": 52, "name": "UH-60"},
+	{"kind": 2, "tool": 19, "name": "补给卡车"},
+	{"kind": 10, "tool": 30, "name": "弹药车"},
+	{"kind": 14, "tool": 51, "name": "架桥坦克"},
+	{"kind": 24, "tool": 75, "name": "挖掘机"},
+	{"kind": 25, "tool": 78, "name": "地面无人车"},
 	{"kind": 4, "tool": 17, "name": "武装皮卡"},
-	{"kind": 1, "tool": 14, "name": "装甲运兵车（通用）"},
-	{"kind": 22, "tool": 63, "name": "MaxxPro 防雷车"},
-	{"kind": 23, "tool": 66, "name": "军用吉普"},
+	{"kind": 1, "tool": 14, "name": "多用途车"},
+	{"kind": 22, "tool": 63, "name": "MRAP"},
+	{"kind": 23, "tool": 66, "name": "4X4"},
 	{"kind": 11, "tool": -1, "name": "雷达车"},
 ]
 
 # 单兵兵种：{"kind": SoldierClass.Kind, "tool": CommandLayer.Tool, "name": 中文}
 const INFANTRY := [
 	{"kind": 0, "tool": 9, "name": "步枪兵"},
-	{"kind": 1, "tool": 10, "name": "机枪手"},
+	{"kind": 1, "tool": 10, "name": "射手"},
 	{"kind": 2, "tool": 12, "name": "精确射手"},
 	{"kind": 3, "tool": 11, "name": "医疗兵"},
-	{"kind": 5, "tool": 27, "name": "火箭筒手"},
+	{"kind": 5, "tool": 27, "name": "火箭"},
 	{"kind": 6, "tool": 13, "name": "无人机操作员"},
-	{"kind": 7, "tool": 21, "name": "迫击炮射手"},
-	{"kind": 9, "tool": 29, "name": "医疗后送兵"},
+	{"kind": 7, "tool": 21, "name": "迫击炮 1 号手"},
+	{"kind": 9, "tool": 29, "name": "医疗后送"},
 	{"kind": 10, "tool": 31, "name": "工兵"},
-	{"kind": 13, "tool": 49, "name": "防空导弹兵"},
-	{"kind": 14, "tool": 56, "name": "反坦克导弹手"},
+	{"kind": 13, "tool": 49, "name": "便携式防空导弹"},
+	{"kind": 14, "tool": 56, "name": "反坦克导弹射手"},
 	{"kind": 16, "tool": 59, "name": "狙击手"},
 ]
 
 # 步兵班组卡（SQUAD_CARDS.UNIT_BASE = 220 起）
 const CARDS := [
-	{"kind": 220, "tool": 67, "name": "步枪班"},
-	{"kind": 221, "tool": 68, "name": "机枪班"},
-	{"kind": 222, "tool": 69, "name": "反坦克组"},
-	{"kind": 223, "tool": 70, "name": "侦察组"},
-	{"kind": 224, "tool": 71, "name": "工兵班"},
-	{"kind": 225, "tool": 72, "name": "防空导弹组"},
-	{"kind": 226, "tool": 73, "name": "迫击炮组"},
-	{"kind": 227, "tool": 74, "name": "狙击组"},
-	{"kind": 228, "tool": 76, "name": "反坦克导弹组"},
-	{"kind": 229, "tool": 77, "name": "支援组"},
+	{"kind": 220, "tool": 67, "name": "步兵班"},
+	{"kind": 221, "tool": 68, "name": "机枪小组"},
+	{"kind": 222, "tool": 69, "name": "反坦克小组"},
+	{"kind": 223, "tool": 70, "name": "侦察小组"},
+	{"kind": 224, "tool": 71, "name": "工兵小队"},
+	{"kind": 225, "tool": 72, "name": "便携式防空导弹小组"},
+	{"kind": 226, "tool": 73, "name": "迫击炮班"},
+	{"kind": 227, "tool": 74, "name": "狙击小组"},
+	{"kind": 228, "tool": 76, "name": "反坦克导弹小组"},
+	{"kind": 229, "tool": 77, "name": "支援小队"},
 	{"kind": 230, "tool": 83, "name": "特种部队"},
-	{"kind": 210, "tool": 60, "name": "机械化步兵班"},
+	{"kind": 210, "tool": 60, "name": "机械化小队"},
+]
+
+# 支援类（不是生产单位，单独拦截）：kind 用 SupplyNet 的单位号，tool 用 CommandLayer.Tool。
+# 空袭 = AIRSTRIKE_UNIT 200，AI 由 rts_air.gd 调 game.call_airstrike() 立即生效，不进工厂队列。
+# 自杀式无人机没有 SupplyNet 队列单位，用 Tool.SHAHED 的编号 94 作本地键。
+const SUPPORT := [
+	{"kind": 200, "tool": 46, "name": "空袭（AI 呼叫轰炸机）"},
+	{"kind": 202, "tool": 86, "name": "A-10 / SU-35 空袭"},
+	{"kind": 203, "tool": 87, "name": "制导炸弹"},
+	{"kind": 204, "tool": 88, "name": "空投布雷"},
+	{"kind": 205, "tool": 92, "name": "凝固汽油弹"},
+	{"kind": 94, "tool": 94, "name": "自杀式无人机"},
 ]
 
 const DEFAULT_KEYS := [
@@ -286,7 +316,8 @@ func _dyn_inf_kinds() -> Array:
 
 
 func _veh_name(k: int) -> String:
-	# 优先级：名字文件（按阵营）> 名字文件（通用）> 游戏种类名（含其他模组替换后的翻译）> 内置名 > 编号
+	# 优先级：名字文件（按阵营）> 名字文件（通用）> 兼容社区整合包 meta > 内置中文（对齐正式版）
+	#         > 场上换皮显示名 > 游戏种类名 > 编号
 	for f in _enemy_factions_for_scope():
 		var mk := "f%d" % int(f)
 		var fac: Dictionary = _names_fac.get(mk, {})
@@ -294,25 +325,40 @@ func _veh_name(k: int) -> String:
 			return String(fac[k])
 	if _names.has(k):
 		return String(_names[k])
-	var live := _live_veh_name(k)
-	if live != "":
-		return live
 	var tl := _meta_tool_name(_tool_for_veh_kind(k))
 	if tl != "":
 		return tl
+	var builtin := _builtin_veh_name(k)
+	if builtin != "":
+		return builtin
+	var live := _live_veh_name(k)
+	if live != "":
+		return live
 	var raw := ""
 	var base = Vehicle.KIND_NAME
 	if base is Array and k >= 0 and k < base.size():
 		raw = String(base[k])
 	if raw != "":
 		var t := tr(raw)
-		if t != "" and t != raw:
+		if t != "":
 			return t
 		return raw
+	return "载具 %d" % k
+
+
+func _builtin_veh_name(k: int) -> String:
+	# 正式版 v0.1.238 内置简体中文（Assets/lang/zh_CN.json）里的单位称呼。
+	# 6/13 两型按阵营取名：蓝方武装直升机显示 AH-64 GUNSHIP，红方防空车显示 KUB。
+	var facs := _enemy_factions_for_scope()
+	var f := int(facs[0]) if not facs.is_empty() else -1
+	if k == 6 and f == 0:
+		return "AH-64 GUNSHIP"
+	if k == 13 and f == 1:
+		return "KUB"
 	for e in VEHICLES:
 		if int(e["kind"]) == k:
 			return String(e["name"])
-	return "载具 %d" % k
+	return ""
 
 
 func _inf_name(k: int) -> String:
@@ -326,18 +372,18 @@ func _inf_name(k: int) -> String:
 	var tl := _meta_tool_name(_tool_for_inf_kind(k))
 	if tl != "":
 		return tl
+	for e in INFANTRY:
+		if int(e["kind"]) == k:
+			return String(e["name"])
 	var raw := ""
 	var base = SoldierClass.NAME
 	if base is Array and k >= 0 and k < base.size():
 		raw = String(base[k])
 	if raw != "":
 		var t := tr(raw)
-		if t != "" and t != raw:
+		if t != "":
 			return t
 		return raw
-	for e in INFANTRY:
-		if int(e["kind"]) == k:
-			return String(e["name"])
 	return "兵种 %d" % k
 
 
@@ -484,6 +530,8 @@ var _scope := -1
 var _team_banned: Dictionary = {}
 var _tab_row: HBoxContainer = null
 var _tab_buttons: Dictionary = {}
+var _btn_ban_all: Button = null
+var _btn_allow_all: Button = null
 var _hint_label: Label = null
 var _h: Host = null
 var _names: Dictionary = {}
@@ -506,6 +554,8 @@ func _ready() -> void:
 	_boot()
 
 func _ready_guard() -> void:
+	# 统一整合包组件版不会调用 _mod_init：这里兜底，保证暂停时菜单/热键仍可用。
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if _h == null:
 		_h = Host.new()
 		_h.attach(_api)
@@ -520,19 +570,23 @@ func _boot() -> void:
 	_booted = true
 	_debug = OS.get_cmdline_user_args().has("--ailimits-debug")
 	_load_names()
-	_capture_roster()
+	_capture_roster(true)
 	if not _load_cfg():
 		for k in DEFAULT_KEYS:
 			_banned[k] = true
 		_save_cfg()
-	print("[AI限制] 已加载：共享 %d 项、单队 %d 队，F4 打开菜单" % [_banned.size(), _team_banned.size()])
+	print("[AI限制] 已加载：共享 %d 项、单队 %d 队，%s 打开菜单" % [_banned.size(), _team_banned.size(), HOTKEY_LABEL])
 	print("[AI限制] 动态单位：载具 %d、班组卡 %d、兵种 %d" % [_veh_list().size(), _card_list().size(), _inf_list().size()])
-	_log("已加载：共享 %d 项、单队 %d 队，F4 打开菜单" % [_banned.size(), _team_banned.size()])
+	_log("已加载：共享 %d 项、单队 %d 队，%s 打开菜单" % [_banned.size(), _team_banned.size(), HOTKEY_LABEL])
 
-func _capture_roster() -> void:
+func _capture_roster(force := false) -> void:
 	## 记录各阵营原始的载具编制，用于「只显示敌方可用载具」过滤；擦除编制前必须调用。
-	if not _roster_base.is_empty():
+	## 开局时允许刷新一次（若本模组当前没有持有自己的擦除备份）。
+	if not _roster_orig.is_empty():
 		return
+	if not force and not _roster_base.is_empty():
+		return
+	_roster_base.clear()
 	for f in range(Faction.ROSTER.size()):
 		var line: Variant = Faction.ROSTER[f]
 		if line is Array:
@@ -569,6 +623,7 @@ func _process(delta: float) -> void:
 	if _enabled and _any_bans():
 		_apply_roster()
 		_drain_queues()
+		_defuse_ai_strikes()
 	if _ui != null and _ui.visible:
 		_ui_t += TICK
 		if _ui_t >= 1.0:
@@ -581,7 +636,7 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
-	if key.keycode == HOTKEY:
+	if key.keycode == HOTKEY and (not HOTKEY_ALT or key.alt_pressed):
 		_toggle_menu()
 		get_viewport().set_input_as_handled()
 	elif key.keycode == KEY_ESCAPE and _ui != null and _ui.visible:
@@ -591,7 +646,8 @@ func _input(event: InputEvent) -> void:
 # ---------------- 阵营与生效 ----------------
 
 func _teams() -> Array:
-	## 当前对局实际参战的队伍编号：优先用 cfg.teams（战役/三方图可变），兜底 [0,1]。
+	## 当前对局实际参战的队伍编号。正式版 MatchConfig.teams 是「队伍数量」整数
+	## （1=单人，2=双方，3=三方，可能更多），旧代码误当数组判断导致永远只认 [0,1]。
 	var out: Array = []
 	if _game != null and is_instance_valid(_game):
 		var cfg_any: Variant = _game.get("cfg")
@@ -600,8 +656,23 @@ func _teams() -> Array:
 			if teams_any is Array:
 				for t in (teams_any as Array):
 					out.append(int(t))
+			elif teams_any != null:
+				var n := int(teams_any)
+				if n > 0 and n <= 32:
+					for t in range(n):
+						out.append(t)
+			if out.is_empty():
+				var fac_any: Variant = cfg_any.get("factions")
+				if fac_any is Array:
+					for t in range((fac_any as Array).size()):
+						out.append(t)
 	if out.is_empty():
 		out = [0, 1]
+	var uniq: Array = []
+	for t in out:
+		if not uniq.has(int(t)):
+			uniq.append(int(t))
+	out = uniq
 	return out
 
 func _ai_teams() -> Array:
@@ -633,6 +704,52 @@ func _faction_name(f: int) -> String:
 		Faction.Kind.REBELS:
 			return "叛军"
 	return "阵营%d" % f
+
+func _faction_short(f: int) -> String:
+	match f:
+		Faction.Kind.BLUE:
+			return "蓝方"
+		Faction.Kind.RED:
+			return "红方"
+		Faction.Kind.REBELS:
+			return "叛军"
+	return "阵营%d" % f
+
+func _faction_can_vehicle(f: int, kind: int) -> bool:
+	## 对应正式版 Faction.fields(f, kind)，但读取开局快照 _roster_base：
+	## 不能用当前 Faction.ROSTER，因为本模组的擦除会把它改掉，禁用后会从菜单消失。
+	if not _roster_base.has(f):
+		return true
+	var roster: Array = _roster_base[f] as Array
+	if kind == Vehicle.Kind.TOS and not TosLauncher.enabled:
+		return false
+	if not Vehicle.MRAP.enabled and Vehicle.MRAP.is_kind(kind):
+		return false
+	if kind == Vehicle.Kind.JEEP and not Vehicle.JEEP.enabled:
+		return false
+	if kind == Vehicle.Kind.UGV and not Vehicle.UGV_HULL.enabled:
+		return false
+	if kind == Vehicle.Kind.BM13 and not Vehicle.BM13_HULL.enabled:
+		return false
+	if kind == Vehicle.Kind.SCUD and not Vehicle.SCUD_HULL.enabled:
+		return false
+	if Vehicle.utility_kind(kind):
+		return roster.has(Faction.utility_kind(f))
+	if kind == Vehicle.Kind.STRYKER or kind == Vehicle.Kind.BTR:
+		return Faction.apcs_on and roster.has(Faction.apc_kind(f))
+	return roster.has(kind)
+
+func _can_faction_make(prefix: String, kind: int, tool: int, f: int) -> bool:
+	match prefix:
+		"veh":
+			return _faction_can_vehicle(f, kind)
+		"card":
+			return _card_allowed(tool, f)
+		"inf":
+			return bool(SquadCards.side_fields(f, kind))
+		"air":
+			return true
+	return true
 
 # ---------------- 多队支持（1.2.0） ----------------
 
@@ -694,6 +811,9 @@ func _banned_units_of(bans: Dictionary) -> Dictionary:
 	for e in CARDS:
 		if bans.has("card:%d" % int(e["kind"])):
 			units[int(e["kind"])] = true
+	for e in SUPPORT:
+		if bans.has("air:%d" % int(e["kind"])):
+			units[int(e["kind"])] = true
 	return units
 
 func _banned_tools_of(bans: Dictionary) -> Array:
@@ -706,6 +826,9 @@ func _banned_tools_of(bans: Dictionary) -> Array:
 			tools.append(int(e["tool"]))
 	for e in CARDS:
 		if bans.has("card:%d" % int(e["kind"])) and int(e["tool"]) >= 0:
+			tools.append(int(e["tool"]))
+	for e in SUPPORT:
+		if bans.has("air:%d" % int(e["kind"])) and int(e["tool"]) >= 0:
 			tools.append(int(e["tool"]))
 	return tools
 
@@ -727,6 +850,12 @@ func _enemy_summary() -> String:
 		parts.append(_team_label(int(t)))
 	var all_ai := teams.size() == _teams().size()
 	var head := "全部为 AI（观战）：" if all_ai else "已识别敌方："
+	var facs := _ai_factions()
+	if facs.size() > 1:
+		var fnames := PackedStringArray()
+		for f in facs:
+			fnames.append(_faction_name(int(f)))
+		head = ("全部为 AI（观战）" if all_ai else "已识别敌方") + "（%d 个阵营：%s）：" % [facs.size(), "、".join(fnames)]
 	var tail := ""
 	var t := _scope_team()
 	if _multi_ai():
@@ -803,6 +932,78 @@ func _drain_team(team: int, units: Dictionary) -> void:
 			if units.has(u):
 				_cancel_shed(p, i, u)
 
+func _defuse_ai_strikes() -> void:
+	## 支援不是队列单位：旧空袭、SU-35/A-10 空袭、制导炸弹、空投布雷、凝固汽油弹
+	## 和自杀式无人机都会在 game.bombers 里生成飞行节点；发现被禁 AI 的对应支援
+	## 就撤掉，并把该次支援的补给成本退回去（等价“没叫过”）。
+	## 1.6.2：按实际机型/载荷分类，不再把所有 Bomber 都当成旧空袭。
+	if _game == null or not is_instance_valid(_game):
+		return
+	var bs: Variant = _game.get("bombers")
+	if not (bs is Array):
+		return
+	var ais := _ai_teams()
+	for b in (bs as Array).duplicate():
+		if not is_instance_valid(b):
+			continue
+		var tv: Variant = b.get("team")
+		if tv == null:
+			continue
+		var t := int(tv)
+		if not ais.has(t):
+			continue
+		var sk := _support_for_bomber(b)
+		if sk < 0 or not _banned_for(t).has("air:%d" % sk):
+			continue
+		var price := _price_of(t, sk)
+		if _game.has_method("retire_bomber"):
+			_game.call("retire_bomber", b)
+		else:
+			(bs as Array).erase(b)
+			b.call_deferred("queue_free")
+		if price > 0.0 and _net != null and _net.has_method("credit"):
+			_net.call("credit", t, price, -1)
+		_stats["air"] = int(_stats.get("air", 0)) + 1
+		if _debug:
+			print("[AI限制] defuse support team=%d kind=%d refund=%.1f" % [t, sk, price])
+
+func _support_for_bomber(b) -> int:
+	## 识别 game.bombers 中的节点属于哪个支援（返回 SUPPORT 的 kind，无法识别返回 -1）。
+	## 官方 v0.1.241：
+	##   ShahedDrone         → 自杀式无人机（94）
+	##   StrikeJet + jdam_take >= 0  → 制导炸弹（203）
+	##   StrikeJet + napalm_id >= 0  → 凝固汽油弹（205）
+	##   其余 StrikeJet      → A-10 / SU-35 空袭（202）
+	##   Bomber + nuke=MineDrop → 空投布雷（204）
+	##   其余 Bomber         → 旧空袭（200）
+	## 带 NukeStrike（战术核弹）的轰炸机不属于本表，返回 -1 不误伤。
+	if b == null or not is_instance_valid(b):
+		return -1
+	var sc: Variant = b.get_script()
+	var file := ""
+	if sc != null:
+		file = str(sc.resource_path).get_file()
+	if file == "shahed_drone.gd":
+		return 94
+	if file == "strike_jet.gd":
+		var jt: Variant = b.get("jdam_take")
+		if jt != null and int(jt) >= 0:
+			return 203
+		var nid: Variant = b.get("napalm_id")
+		if nid != null and int(nid) >= 0:
+			return 205
+		return 202
+	var nuke: Variant = b.get("nuke")
+	if nuke != null and is_instance_valid(nuke):
+		var nsc: Variant = nuke.get_script()
+		var nfile := ""
+		if nsc != null:
+			nfile = str(nsc.resource_path).get_file()
+		if nfile == "mine_drop.gd" or nuke.has_method("bind_bomber"):
+			return 204
+		return -1
+	return 200
+
 func _cancel_shed(shed: Node, i: int, unit: int) -> void:
 	var paid: Variant = shed.call("cancel_at", i)
 	if not (paid is Vector2):
@@ -829,6 +1030,9 @@ func _tool_for_unit(unit: int) -> int:
 	if tv >= 0:
 		return tv
 	for e in CARDS:
+		if int(e["kind"]) == unit:
+			return int(e["tool"])
+	for e in SUPPORT:
 		if int(e["kind"]) == unit:
 			return int(e["tool"])
 	var ti := _tool_for_inf_kind(unit)
@@ -861,6 +1065,7 @@ func _arm() -> void:
 	if not (vehicles is Array) or (vehicles as Array).is_empty():
 		return
 	_armed = true
+	_capture_roster(true)
 	for v in (vehicles as Array):
 		if is_instance_valid(v):
 			_seen[int(v.get_instance_id())] = true
@@ -905,6 +1110,8 @@ func _build_ui() -> void:
 	_ui = CanvasLayer.new()
 	_ui.name = "AIProductionMenu"
 	_ui.layer = MENU_LAYER
+	## 菜单要始终可点：游戏暂停（Esc 菜单 / 战术暂停）时也照常响应。
+	_ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
@@ -949,12 +1156,14 @@ func _build_ui() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
-	row.add_child(_make_button("全部禁止", func() -> void: _set_all_kind(true)))
-	row.add_child(_make_button("全部允许", func() -> void: _set_all_kind(false)))
+	_btn_ban_all = _make_button("全部禁止", func() -> void: _set_all_kind(true))
+	_btn_allow_all = _make_button("全部允许", func() -> void: _set_all_kind(false))
+	row.add_child(_btn_ban_all)
+	row.add_child(_btn_allow_all)
 	row.add_child(_make_button("恢复默认", func() -> void: _restore_default()))
 	row.add_child(_make_button("只禁载具", func() -> void: _ban_only_vehicles()))
 	row.add_child(_make_button("关闭菜单", func() -> void: _ui.visible = false))
-	box.add_child(_make_label("F4 打开/关闭菜单 · Esc 关闭 · 设置保存在游戏 user 目录 ai_limits_all.cfg", 13, Color(0.62, 0.66, 0.72)))
+	box.add_child(_make_label("%s 打开/关闭菜单 · Esc 关闭 · 设置保存在游戏 user 目录 ai_limits_all.cfg" % HOTKEY_LABEL, 13, Color(0.62, 0.66, 0.72)))
 
 	center.add_child(panel)
 	_ui.add_child(center)
@@ -980,29 +1189,31 @@ func _add_section(list: Node, title: String, table: Array, prefix: String, enemi
 	list.add_child(grid)
 	for e in shown:
 		var key := "%s:%d" % [prefix, int(e["kind"])]
-		grid.add_child(_make_toggle_row(key, String(e["name"])))
+		grid.add_child(_make_toggle_row(key, _entry_label(prefix, e, enemies)))
 
 func _entry_visible(prefix: String, kind: int, tool: int, enemies: Array) -> bool:
 	if enemies.is_empty():
 		return true
-	match prefix:
-		"veh":
-			for f in enemies:
-				var base: Array = _roster_base.get(int(f), [])
-				if base.has(kind):
-					return true
-			return false
-		"card":
-			for f in enemies:
-				if _card_allowed(tool, int(f)):
-					return true
-			return false
-		"inf":
-			for f in enemies:
-				if SquadCards.side_fields(int(f), kind):
-					return true
-			return false
-	return true
+	for f in enemies:
+		if _can_faction_make(prefix, kind, tool, int(f)):
+			return true
+	return false
+
+func _entry_label(prefix: String, e: Dictionary, enemies: Array) -> String:
+	## 多阵营同场时，在条目后标注哪些敌方阵营能生产它，避免并集列表看不出归属。
+	var label := String(e["name"])
+	if enemies.size() <= 1 or prefix == "air":
+		return label
+	var who: Array = []
+	for f in enemies:
+		if _can_faction_make(prefix, int(e["kind"]), int(e["tool"]), int(f)) and not who.has(int(f)):
+			who.append(int(f))
+	if who.is_empty():
+		return label
+	var tags := PackedStringArray()
+	for f in who:
+		tags.append(_faction_short(int(f)))
+	return "%s（%s）" % [label, "、".join(tags)]
 
 func _card_allowed(tool: int, f: int) -> bool:
 	if tool < 0:
@@ -1012,6 +1223,10 @@ func _card_allowed(tool: int, f: int) -> bool:
 func _make_toggle_row(key: String, label: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.tooltip_text = "点击这一行切换：禁止 / 允许"
+	row.gui_input.connect(_on_toggle_row_input.bind(key))
 	var frame := Panel.new()
 	frame.custom_minimum_size = Vector2(20, 20)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1040,8 +1255,16 @@ func _make_toggle_row(key: String, label: String) -> HBoxContainer:
 	btn.pressed.connect(_toggle_key.bind(key))
 	row.add_child(frame)
 	row.add_child(btn)
-	_checks[key] = {"btn": btn, "frame": frame, "tick": tick}
+	_checks[key] = {"btn": btn, "frame": frame, "tick": tick, "label": label}
 	return row
+
+func _on_toggle_row_input(event: InputEvent, key: String) -> void:
+	## 勾选框本体是 Panel/Label（不接收鼠标），点在它上面时由整行接住并切换。
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_toggle_key(key)
+			get_viewport().set_input_as_handled()
 
 func _box_style(on: bool) -> StyleBoxFlat:
 	## 未勾选：白边框空框；已勾选：橙色实心 + ✓，黑底上一眼可辨。
@@ -1087,18 +1310,44 @@ func _sync_ui() -> void:
 		var on := _enabled if k == "__enabled" else eff.has(k)
 		(row["frame"] as Panel).add_theme_stylebox_override("panel", _box_style(on))
 		(row["tick"] as Label).visible = on
-		if k != "__enabled" and t >= 0:
-			var btn := row.get("btn") as Button
-			if btn != null:
-				var glob := _banned.has(k)
-				btn.disabled = glob
-				btn.tooltip_text = "已由「全部 AI」共享清单禁用；如要单队放行，请先到共享页取消" if glob else "点击切换：本队禁止 / 允许"
+		var btn := row.get("btn") as Button
+		if btn == null:
+			continue
+		if k == "__enabled":
+			btn.text = "启用限制 —— 当前：%s" % ("已开启" if _enabled else "已暂停")
+			btn.add_theme_color_override("font_color",
+				Color(0.98, 0.72, 0.36) if _enabled else Color(0.62, 0.66, 0.72))
+			btn.tooltip_text = "点击切换：开启限制 / 暂停限制（暂停后勾选仍保留，但全部不生效）"
+			continue
+		var glob := t >= 0 and _banned.has(k)
+		btn.disabled = glob
+		var suffix := "禁止"
+		if glob:
+			suffix = "禁止（共享）"
+		elif t < 0 and _enabled:
+			suffix = "禁止"
+		if eff.has(k):
+			btn.text = "%s　[%s]" % [String(row.get("label", k)), suffix]
+			btn.add_theme_color_override("font_color", Color(1.0, 0.58, 0.42))
+		else:
+			btn.text = "%s　[允许]" % String(row.get("label", k))
+			btn.add_theme_color_override("font_color", Color(0.70, 0.86, 0.72))
+		btn.tooltip_text = "已由「全部 AI」共享清单禁用；如要单队放行，请先到共享页取消" if glob else "点击切换：禁止 / 允许"
 	if _count_label != null:
 		if t < 0:
-			_count_label.text = "当前禁止 %d 项（共享清单，对所有 AI 生效）" % _banned.size()
+			if _enabled:
+				_count_label.text = "限制已开启 ｜ 当前禁止 %d 项（共享清单，对所有 AI 生效）" % _banned.size()
+			else:
+				_count_label.text = "限制已暂停 ｜ 配置保留 %d 项（下列勾选暂不生效）" % _banned.size()
 		else:
-			_count_label.text = "共享 %d 项 ｜ 本队单独 %d 项 ｜ 本队生效 %d 项" % [
-				_banned.size(), _team_set(t).size(), eff.size()]
+			_count_label.text = "%s ｜ 共享 %d 项 ｜ 本队单独 %d 项 ｜ 本队生效 %d 项" % [
+				"限制已开启" if _enabled else "限制已暂停", _banned.size(), _team_set(t).size(), eff.size()]
+	if _list_box != null:
+		_list_box.modulate = Color(1, 1, 1, 1.0 if _enabled else 0.6)
+	if _btn_ban_all != null:
+		_btn_ban_all.text = "全部禁止" if t < 0 else "本队全部禁止"
+	if _btn_allow_all != null:
+		_btn_allow_all.text = "全部允许" if t < 0 else "本队全部允许"
 	_refresh_enemy_label()
 
 func _refresh_tabs() -> void:
@@ -1155,6 +1404,7 @@ func _rebuild_sections() -> void:
 	_add_section(_list_box, "载具", _veh_list(), "veh", enemies)
 	_add_section(_list_box, "步兵队伍（班组卡）", _card_list(), "card", enemies)
 	_add_section(_list_box, "单兵兵种", _inf_list(), "inf", enemies)
+	_add_section(_list_box, "支援", SUPPORT, "air", enemies)
 	_sync_ui()
 
 func _refresh_enemy_label() -> void:
@@ -1167,8 +1417,14 @@ func _refresh_enemy_label() -> void:
 			_hint_label.text = "以下禁用对识别到的 AI 生效；改动即时生效并自动保存"
 	if _filter_label != null:
 		var t := _scope_team()
-		if _enemy_factions_for_scope().is_empty():
+		var fs := _enemy_factions_for_scope()
+		if fs.is_empty():
 			_filter_label.text = "尚未识别 AI 阵营，先显示全部单位；开局识别后自动只列该阵营兵种"
+		elif t < 0 and fs.size() > 1:
+			var fnames := PackedStringArray()
+			for f in fs:
+				fnames.append(_faction_name(int(f)))
+			_filter_label.text = "已识别 %d 个敌方阵营（%s）；列表显示其可生产单位并集，括号标注可用阵营；可切队伍页单独禁用" % [fs.size(), "、".join(fnames)]
 		elif t < 0:
 			_filter_label.text = "菜单只显示 AI 阵营能生产的单位（敌方阵容变化会自动刷新）"
 		else:
@@ -1202,12 +1458,21 @@ func _set_all_kind(value: bool) -> void:
 	var set := _editing_set()
 	set.clear()
 	if value:
+		## 只写当前页面显示的单位（即已识别的敌方阵营能生产的单位），
+		## 避免把其它阵营专属单位也写进配置、之后换阵营开局时意外被禁。
+		var enemies := _enemy_factions_for_scope()
 		for e in _veh_list():
-			set["veh:%d" % int(e["kind"])] = true
+			if _entry_visible("veh", int(e["kind"]), int(e["tool"]), enemies):
+				set["veh:%d" % int(e["kind"])] = true
 		for e in _inf_list():
-			set["inf:%d" % int(e["kind"])] = true
+			if _entry_visible("inf", int(e["kind"]), int(e["tool"]), enemies):
+				set["inf:%d" % int(e["kind"])] = true
 		for e in _card_list():
-			set["card:%d" % int(e["kind"])] = true
+			if _entry_visible("card", int(e["kind"]), int(e["tool"]), enemies):
+				set["card:%d" % int(e["kind"])] = true
+		for e in SUPPORT:
+			if _entry_visible("air", int(e["kind"]), int(e["tool"]), enemies):
+				set["air:%d" % int(e["kind"])] = true
 	_save_cfg()
 	_apply_now()
 	_sync_ui()
@@ -1224,8 +1489,10 @@ func _restore_default() -> void:
 func _ban_only_vehicles() -> void:
 	var set := _editing_set()
 	set.clear()
+	var enemies := _enemy_factions_for_scope()
 	for e in VEHICLES:
-		set["veh:%d" % int(e["kind"])] = true
+		if _entry_visible("veh", int(e["kind"]), int(e["tool"]), enemies):
+			set["veh:%d" % int(e["kind"])] = true
 	_save_cfg()
 	_apply_now()
 	_sync_ui()
@@ -1234,8 +1501,12 @@ func _apply_now() -> void:
 	_restore_roster()
 	if _enabled:
 		_apply_roster()
+		_drain_queues()
+		_defuse_ai_strikes()
 	var t := _scope_team()
-	if t < 0:
+	if not _enabled:
+		_notice("AI 生产限制：已暂停（配置保留，共享 %d 项暂不生效）" % _banned.size())
+	elif t < 0:
 		_notice("AI 生产限制：共享清单已禁止 %d 项" % _banned.size())
 	else:
 		_notice("AI 生产限制：%s 已生效 %d 项" % [_team_label(t), _banned_for(t).size()])
@@ -1333,6 +1604,7 @@ func _toast(text: String) -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "AIProductionToast"
 	layer.layer = MENU_LAYER + 5
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.07, 0.10, 0.92)
@@ -1345,9 +1617,18 @@ func _toast(text: String) -> void:
 	sb.content_margin_bottom = 10.0
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.add_child(_make_label(text, 20, Color(1.0, 0.93, 0.82)))
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.add_child(panel)
-	layer.add_child(center)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## 提示条放在顶部居中，且不接收鼠标：不再遮住菜单或吞掉后续点击。
+	var holder := MarginContainer.new()
+	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_theme_constant_override("margin_top", 96)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(panel)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	holder.add_child(row)
+	layer.add_child(holder)
 	root.add_child(layer)
 	get_tree().create_timer(2.5).timeout.connect(layer.queue_free)
