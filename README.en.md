@@ -13,6 +13,8 @@ Since 1.6.0 (official v0.1.241) it supports the Western, Eastern and Rebel facti
 
 Since 1.5.1 the menu keeps processing input while the game is paused (tactical pause / pause menu).
 
+Since 1.6.3 the no-workshop package bundles DefiladeSE 1.1.3 as its native bootstrap: press F9 for the DefiladeSE mod menu (to confirm the mod loaded) and F4 in a match for this mod's panel.
+
 Settings persist in `user://ai_limits_all.cfg`.
 
 F4 is free: F6 compact HUD, F7 hide HUD, F8 speed bar, F11 screenshot belong to other modules.
@@ -30,6 +32,6 @@ The `Support` section can ban six AI support types: airstrike (legacy bomber), A
 
 ## Compatibility
 
-No `project.binary` replacement, no pck edits: a single script node, safe alongside other workshop mods (localization, co-op unlock, spectator HUD).
+No `project.binary` replacement, no pck edits: a single script node, safe alongside other workshop mods (localization, co-op unlock, spectator HUD). The no-workshop package uses the DefiladeSE 1.1.3 native bootstrap (replaces the `libsentry` bootstrap DLL and installs `mods\DefiladeSE`) and only installs DefiladeSE plus this mod; when DefiladeSE 1.1.3 is already present it only installs `mods\ai_all_units`.
 
 MIT License — see [LICENSE](LICENSE).

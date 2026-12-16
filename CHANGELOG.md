@@ -1,3 +1,11 @@
+## 1.6.3（2026-12-16）
+
+- 模组功能无变化；配套免工坊安装包改用 DefiladeSE 1.1.3 原生引导（`libsentry` 引导 DLL + `mods\DefiladeSE`），不再改写 `Defilade.pck` / `project.binary` / `godotsteam.gdextension`
+- 免工坊安装包只包含 DefiladeSE 1.1.3 与本模组；已有 DefiladeSE 1.1.3 时只安装/更新 `mods\ai_all_units`，不动前置与其他模组
+- 旧版 DefiladeSE 1.0.0 安装方式会自动迁移清理并备份；卸载会移除本模组并恢复原版 `libsentry` 引导 DLL
+- 新 SE 下按 F9 打开 DefiladeSE 模组菜单，进游戏后仍按 F4 打开本模组菜单
+- 新 SE 自动处理 Early Access 单人对局的 SoloSplit 子进程问题（`single_process_sp`），无需额外参数
+
 ## 1.6.2（2026-12-16）
 
 - 适配正式版 v0.1.241 新支援：支援分区新增 A-10 / SU-35 空袭、制导炸弹、空投布雷、凝固汽油弹、自杀式无人机，连同旧空袭共 6 项

@@ -32,6 +32,8 @@ extends Node
 ## 1.6.2：支援分区补齐官方 v0.1.241 的新支援：A-10 / SU-35 空袭、制导炸弹、
 ##        空投布雷、凝固汽油弹、自杀式无人机。排队中的支援由队列看门狗取消退款；
 ##        已出动的支援按机型/载荷识别后撤销并退回补给成本。
+## 1.6.3：免工坊安装包改用 DefiladeSE 1.1.3 原生引导（不再改写 pck / project.binary）；
+##        模组功能与 1.6.2 相同。SE 模组菜单按 F9，本模组菜单仍按 F4。
 
 const CFG_PATH := "user://ai_limits_all.cfg"
 const HOTKEY := KEY_F4
